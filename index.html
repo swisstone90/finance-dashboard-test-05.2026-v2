@@ -738,7 +738,7 @@
       <button class="layout-btn scale-btn" data-scale="all" style="width:auto;padding:0 10px">Tous</button>
     </div>
   </div>
-  <div class="scatter-subtitle">Axe P/E inversé : haut = peu cher (bon), bas = cher (cher). Quadrant <b style="color:#16a34a">haut-droite vert</b> = sweet spot (R40&nbsp;≥&nbsp;40 + P/E&nbsp;≤&nbsp;30). Quadrant <b style="color:#dc2626">bas-gauche rouge</b> = zone à éviter (R40&nbsp;&lt;&nbsp;40 + P/E&nbsp;&gt;&nbsp;30). Cercle plein = actuel · Cercle creux = il y a 1 an · Ligne pointillée = trajectoire.</div>
+  <div class="scatter-subtitle">Axe P/E inversé : haut = peu cher (bon), bas = cher (cher). Quadrant <b style="color:#16a34a">haut-droite vert</b> = sweet spot (R40&nbsp;≥&nbsp;40 + P/E&nbsp;≤&nbsp;30). Quadrant <b style="color:#dc2626">bas-gauche rouge</b> = zone à éviter (R40&nbsp;&lt;&nbsp;40 + P/E&nbsp;&gt;&nbsp;30). Cercle plein = actuel · Cercle creux net = dernier trimestre publié · Cercle creux pâle = il y a 1 an · Ligne pointillée = trajectoire.</div>
   <div id="scatter-chart" style="width:100%;height:620px"></div>
 </div>
 
@@ -2734,19 +2734,22 @@ function buildScatterChart() {
     const pe = (typeof getPENum === 'function') ? getPENum(c) : null;
     if (r40 == null || pe == null || pe <= 0) return null;
     // Compute 1-year-ago position from history (only for built-in companies)
-    let r40Old = null, peOld = null;
+    let r40Old = null, peOld = null, r40Last = null, peLast = null;
     if (!c.custom) {
       const rh = RULE40_HISTORY[c.id];
       const sh = STOCK_HISTORY[c.id];
       if (rh && rh[YEAR_AGO_IDX] != null) r40Old = rh[YEAR_AGO_IDX];
       if (sh && sh[1] && sh[1][YEAR_AGO_IDX] != null && sh[1][YEAR_AGO_IDX] > 0) peOld = sh[1][YEAR_AGO_IDX];
+      // Dernier trimestre publié = dernier anchor de l'historique
+      if (rh && rh[rh.length - 1] != null) r40Last = rh[rh.length - 1];
+      if (sh && sh[1] && sh[1][sh[1].length - 1] != null && sh[1][sh[1].length - 1] > 0) peLast = sh[1][sh[1].length - 1];
     }
     return {
       x: r40, y: pe,
       label: (c.title || '').replace(/\s*\(.*\)/,''),
       ticker: dispSym((c.tvSymbol || '').split(':').pop()),
       r40, pe,
-      r40Old, peOld,
+      r40Old, peOld, r40Last, peLast,
       color: r40 >= 40 ? '#16a34a' : '#dc2626'
     };
   }).filter(p => p);
@@ -2768,6 +2771,25 @@ function buildScatterChart() {
     },
     name: '1 an plus tôt',
     hovertemplate: '<b>%{customdata[0]} (%{customdata[1]})</b> — il y a 1 an<br>R40: %{x} · P/E: %{y}<extra></extra>',
+    showlegend: false
+  };
+  // Dernier trimestre publié (cercle creux net, entre le fantôme 1 an et l'actuel)
+  const ptsLast = pts.filter(p => p.r40Last != null && p.peLast != null);
+  const lastTrace = {
+    x: ptsLast.map(p => p.r40Last),
+    y: ptsLast.map(p => p.peLast),
+    customdata: ptsLast.map(p => [p.label, p.ticker, p.r40Last, p.peLast]),
+    type: 'scatter',
+    mode: 'markers',
+    marker: {
+      size: 12,
+      color: ptsLast.map(p => p.r40Last >= 40 ? '#16a34a' : '#dc2626'),
+      line: { color: 'white', width: 1 },
+      opacity: 0.60,
+      symbol: 'circle-open'
+    },
+    name: 'Dernier trimestre publié',
+    hovertemplate: '<b>%{customdata[0]} (%{customdata[1]})</b> — dernier trimestre publié<br>R40: %{x} · P/E: %{y:.0f}<extra></extra>',
     showlegend: false
   };
   const trace = {
@@ -2866,7 +2888,7 @@ function buildScatterChart() {
       };
     }))
   };
-  Plotly.newPlot('scatter-chart', [oldTrace, trace], layout, { displayModeBar: false, responsive: true });
+  Plotly.newPlot('scatter-chart', [oldTrace, lastTrace, trace], layout, { displayModeBar: false, responsive: true });
 }
 
 // Scatter scale toggle wiring
