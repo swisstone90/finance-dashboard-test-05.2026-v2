@@ -3287,6 +3287,9 @@ async function softRefresh() {
     if (q.forwardPE != null && q.forwardPE > 0 && q.forwardPE < 1000) {
       c.peFwd = q.forwardPE.toFixed(0);
     }
+    // prochaine date d'earnings (timestamp Yahoo)
+    const ets = q.earningsTimestampStart || q.earningsTimestamp;
+    if (ets) c._nextEarnTs = ets;
     // dividend yield
     if (q.trailingAnnualDividendYield != null) {
       c.div = (q.trailingAnnualDividendYield * 100).toFixed(2);
@@ -3299,8 +3302,59 @@ async function softRefresh() {
   btn.textContent = '🔄 Refresh';
   btn.disabled = false;
   updateLastRefreshTimestamp();
+  reconcileReleaseDates();
   renderChips();
+  renderDates();
   console.log('[Refresh] Updated '+updated+' tickers');
+}
+
+// Format 'Jul 22, 2026'
+const _MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function fmtDate(d) { return _MONTHS[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear(); }
+
+// Vérification automatique de cohérence des dates (à chaque refresh) :
+// 1. une date "Next" déjà passée devient le dernier résultat publié (Reported)
+// 2. la prochaine date d'earnings est mise à jour depuis Yahoo si elle diffère
+function reconcileReleaseDates() {
+  const today = new Date(); today.setHours(0,0,0,0);
+  COMPANIES.forEach(c => {
+    const nd = parseReleaseDate(c.nextRelease);
+    if (nd && nd < today) {
+      console.warn('[Dates] ' + c.id + ': next release ' + fmtDate(nd) + ' passée → basculée en Reported');
+      c.released = fmtDate(nd);
+      c.nextRelease = '';
+    }
+    if (c._nextEarnTs) {
+      const yd = new Date(c._nextEarnTs * 1000);
+      if (yd >= today) {
+        const cur = parseReleaseDate(c.nextRelease);
+        if (!cur || Math.abs(yd.getTime() - cur.getTime()) > 2 * 86400000) {
+          c.nextRelease = fmtDate(yd) + ' (est.)';
+        }
+      }
+    }
+  });
+}
+
+// Met à jour les libellés 📅 Reported / ⏭ Next dans le DOM
+function renderDates() {
+  COMPANIES.forEach(c => {
+    const card = document.querySelector('.card[data-id="' + c.id + '"]');
+    if (!card) return;
+    card.querySelectorAll('.card-released').forEach(sp => {
+      if (sp.title && sp.title.indexOf('published') >= 0) {
+        if (c.released) sp.innerHTML = '📅 Reported ' + c.released;
+      } else {
+        if (c.nextRelease) {
+          sp.innerHTML = '⏭ Next: ' + c.nextRelease;
+          sp.style.color = '';
+        } else {
+          sp.innerHTML = '⚠ Next: date à confirmer';
+          sp.style.color = '#dc2626';
+        }
+      }
+    });
+  });
 }
 
 // Re-render les chips de toutes les cartes (utilisé par Refresh et le switch P/E)
